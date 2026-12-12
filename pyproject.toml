@@ -1,0 +1,19 @@
+[project]
+name = "discoloop"
+version = "0.1.0"
+description = "Minimal reproduction of DiscoLoop (looped transformers, two-graph multi-hop composition)"
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.4,<2.9",
+    "pyyaml>=6.0",
+    "numpy>=1.26",       # not imported; avoids torch's "Failed to initialize NumPy" warning
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

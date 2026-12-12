@@ -1,0 +1,10 @@
+__pycache__/
+*.py[oc]
+.venv/
+runs/
+logs/
+*.out
+.pytest_cache/
+results/*
+!results/.gitkeep
+*.slurm
