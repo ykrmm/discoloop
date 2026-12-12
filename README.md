@@ -18,6 +18,11 @@ diagnose why DiscoLoop fails under their recipe:
 Each folder compares an untied baseline (`noloop`), a vanilla looped transformer (`loop`), and
 DiscoLoop variants (`disco*`).
 
+**Outcome** (see [Results](#results)): with the fully specified recipe of Zhang & Chen, we
+reproduce their findings. DiscoLoop as published stays at about 0.1 ID / 0 OOD. Removing the
+re-entry at the answer position composes new entities (OOD up to 0.99), but is unstable late in
+training. The paper's positive language and 3-hop results do not reproduce with this recipe.
+
 ## Task
 
 Two knowledge graphs, G_A and G_B, with no entities in common, share 50 relations; each has
@@ -144,21 +149,59 @@ exits with an error if any run failed.
 To use a different CUDA build of PyTorch, change the `torch` requirement in `pyproject.toml`
 (see the [uv PyTorch guide](https://docs.astral.sh/uv/guides/integration/pytorch/)).
 
-## Reference numbers (two-hop, final ID / OOD accuracy)
+## Results
 
-| Model | DiscoLoop paper | Zhang & Chen recipe | This repo |
+Two seeds per config, run as one job on one H100 with the configs in `configs/`. Numbers are
+**final ID / OOD accuracy** (last epoch), per seed `s0 ; s1`. "Best OOD" is the highest OOD
+accuracy seen during training; it is reported only to show late collapses, not to select models.
+
+### Symbolic 2-hop (3000 epochs)
+
+| Config | DiscoLoop paper | Zhang & Chen | This repo: final ID / OOD | Best OOD |
+|---|---|---|---|---|
+| `noloop` (8 untied layers) | < 0.20 / ~0 | 0.20 / 0.00 | 0.25 / 0.00 ; 0.27 / 0.00 | 0.01 |
+| `loop` (4 × 2) | 0.71 / 0.08 | 0.78 / 0.00 | 0.34 / 0.00 ; 0.74 / 0.00 | 0.01 ; 0.13 |
+| `disco` (re-entry everywhere, alpha = 1) | ~1.0 / ~1.0 | 0.11 / 0.00 | 0.11 / 0.00 ; 0.12 / 0.00 | 0.01 |
+| `disco_gate` (learned gate) | – | – | 0.10 / 0.00 ; 0.10 / 0.00 | 0.01 |
+| `disco_skip` (no re-entry at the answer) | – | 1.00 / 0.97–1.00 | 1.00 / 0.05 ; 1.00 / 0.91 | 1.00 ; 0.99 |
+
+### Synthetic language (5000 epochs)
+
+| Config | DiscoLoop paper | This repo, direct questions | This repo, reverse questions |
 |---|---|---|---|
-| no loop (8 untied layers) | < 0.20 / ~0 | 0.20 / 0.00 | |
-| vanilla loop 4 × 2 | 0.71 / 0.08 | 0.78 / 0.00 | |
-| DiscoLoop (re-entry everywhere) | ~1.0 / ~1.0 | 0.11 / 0.00 | |
-| DiscoLoop, no re-entry at the answer | – | 1.00 / 0.97–1.00 | |
+| `noloop` | ~0.4 ID direct, ~0.2 ID reverse | 0.11 / 0.00 ; 0.08 / 0.00 | 0.10 / 0.00 ; 0.05 / 0.00 |
+| `loop` | ~0.9 ID, fails OOD (esp. reverse) | 0.93 / 0.00 ; 0.91 / 0.01 | 0.06 / 0.00 ; 0.06 / 0.00 |
+| `disco_gate` (learned gate) | ~1.0 / ~0.95 | 0.11 / 0.00 ; 0.07 / 0.00 | 0.05 / 0.00 ; 0.05 / 0.00 |
+| `disco_gate_skip` | – | 1.00 / 0.02 ; 1.00 / 0.03 (best OOD 0.91) | 0.06 / 0.00 ; 0.06 / 0.00 |
 
-DiscoLoop paper, other settings:
-- **Language tasks (learned gate):** about 1.0 ID and 0.95 OOD for both question formats
-  (Sec. 5.2). The vanilla loop reaches about 0.9 ID but fails OOD, especially with reverse
-  questions.
-- **3-hop:** about 1.0 ID and 0.65 OOD for DiscoLoop; the baselines stay near 0 OOD
-  (App. A.2).
+### Symbolic 3-hop (5000 epochs, 3 loops), final ID / OOD
+
+| Config | DiscoLoop paper (2-hop ; 3-hop) | This repo, 2-hop | This repo, 3-hop |
+|---|---|---|---|
+| `noloop` (12 untied layers) | fails ; fails | 0.06 / 0.00 ; 0.08 / 0.00 | 0.03 / 0.00 ; 0.03 / 0.00 |
+| `loop` (4 × 3) | ~0.4 / ~0.05 ; fails (OOD ~0) | 0.05 / 0.00 ; 0.06 / 0.00 | 0.03 / 0.00 ; 0.03 / 0.00 |
+| `disco` | ~1.0 / ~0.90 ; ~1.0 / ~0.65 | 0.05 / 0.00 ; 0.03 / 0.00 | 0.02 / 0.00 ; 0.02 / 0.00 |
+| `disco_skip` | – | 0.87 / 0.19 ; 0.74 / 0.18 (best OOD 0.53–0.55) | 0.03 / 0.00 ; 0.03 / 0.00 |
+
+### What reproduces and what does not
+
+- **Zhang & Chen's symbolic results reproduce.** The untied baseline, the vanilla loop (high ID
+  for one seed, OOD 0) and DiscoLoop as published (0.11 / 0.00) match their numbers. Removing the
+  re-entry at the answer position solves the task (ID 1.00, OOD 0.99–1.00 during training), but
+  one of the two seeds collapses late (OOD 0.999 at epoch 2320, 0.05 at epoch 3000).
+- **The paper's vanilla loop on direct questions reproduces:** about 0.9 ID, OOD near 0.
+- **DiscoLoop's positive results do not reproduce with this recipe**, in any setting: re-entry at
+  every position (fixed or learned gate) stays at about 0.1 ID and 0 OOD, as Zhang & Chen found.
+  Their explanation: at the answer position, loop 1 decodes a memorised answer that loop 2
+  copies (Stage-1 accuracy ≈ final accuracy in these runs). The paper does not give its base
+  model or optimizer, so a different recipe may behave differently.
+- **Skip-answer on direct questions** reaches 0.91 OOD during training, then collapses (0.02–0.03
+  at the end).
+- **Reverse questions fail for every model, even in-distribution** (ID ≤ 0.10). The question puts
+  the relations before the subject (`who is the r2 of the r1 of a ?`), an order the atomic facts
+  (`a 's r is b`) never show, and no model learns to compose it.
+- **3-hop:** only skip-answer composes 2-hop questions (ID 0.74–0.87, OOD about 0.2); nothing
+  learns 3-hop questions with this recipe.
 
 ## Files
 
